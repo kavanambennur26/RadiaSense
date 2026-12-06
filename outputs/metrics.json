@@ -1,0 +1,84 @@
+{
+    "architecture": "ResNet18",
+    "pretrained": true,
+    "accuracy": 0.9778794813119756,
+    "precision_macro": 0.9777554487077579,
+    "recall_macro": 0.9758823529411765,
+    "f1_macro": 0.9762114525552623,
+    "training_time_seconds": 1251.2046422958374,
+    "average_inference_ms_per_image": 22.37876752033052,
+    "training_images": 5712,
+    "testing_images": 1311,
+    "epochs": 5,
+    "class_names": [
+        "glioma",
+        "meningioma",
+        "notumor",
+        "pituitary"
+    ],
+    "classification_report": {
+        "glioma": {
+            "precision": 0.996415770609319,
+            "recall": 0.9266666666666666,
+            "f1-score": 0.9602763385146805,
+            "support": 300.0
+        },
+        "meningioma": {
+            "precision": 0.9237804878048781,
+            "recall": 0.9901960784313726,
+            "f1-score": 0.9558359621451105,
+            "support": 306.0
+        },
+        "notumor": {
+            "precision": 0.9975369458128078,
+            "recall": 1.0,
+            "f1-score": 0.998766954377312,
+            "support": 405.0
+        },
+        "pituitary": {
+            "precision": 0.9932885906040269,
+            "recall": 0.9866666666666667,
+            "f1-score": 0.9899665551839465,
+            "support": 300.0
+        },
+        "accuracy": 0.9778794813119756,
+        "macro avg": {
+            "precision": 0.9777554487077579,
+            "recall": 0.9758823529411765,
+            "f1-score": 0.9762114525552623,
+            "support": 1311.0
+        },
+        "weighted avg": {
+            "precision": 0.979092754146822,
+            "recall": 0.9778794813119756,
+            "f1-score": 0.9779247056054945,
+            "support": 1311.0
+        }
+    },
+    "confusion_matrix": [
+        [
+            278,
+            21,
+            0,
+            1
+        ],
+        [
+            1,
+            303,
+            1,
+            1
+        ],
+        [
+            0,
+            0,
+            405,
+            0
+        ],
+        [
+            0,
+            4,
+            0,
+            296
+        ]
+    ]
+}

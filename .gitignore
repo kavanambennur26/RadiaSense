@@ -1,0 +1,34 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.git/
+.pytest_cache/
+.mypy_cache/
+.DS_Store
+Thumbs.db
+
+# Large datasets and test images
+data/
+*.npz
+*.dcm
+
+# Logs and generated audit records
+outputs/audit_log.csv
+outputs/gradio_audit.csv
+outputs/prediction_audit.csv
+outputs/radiasense_report_*.txt
+
+# Backups
+*backup*.py
+app_before_*.py
+
+# MRI image datasets
+Training/
+Testing/
+
+# Legacy model
+models/radiasense_cnn.pth
+
+# Backup folders
+backup_before_integrated_upgrade/

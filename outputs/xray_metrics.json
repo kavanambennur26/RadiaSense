@@ -1,0 +1,22 @@
+{
+    "model": "ResNet18 PneumoniaMNIST",
+    "test_accuracy": 0.9006410256410257,
+    "test_precision_macro": 0.9235735735735735,
+    "test_recall_macro": 0.870940170940171,
+    "test_f1_macro": 0.8879505091578911,
+    "average_inference_ms_per_image": 12.95138562501279,
+    "confusion_matrix": [
+        [
+            176,
+            58
+        ],
+        [
+            4,
+            386
+        ]
+    ],
+    "class_names": [
+        "Normal",
+        "Pneumonia"
+    ]
+}

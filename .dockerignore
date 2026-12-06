@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+Training/
+Testing/
+.git/
+.streamlit/
