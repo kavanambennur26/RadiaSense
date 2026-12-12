@@ -1,15 +1,11 @@
+﻿--extra-index-url https://download.pytorch.org/whl/cpu
 
-torch
-torchvision
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+
 numpy
 Pillow
-scikit-learn
-streamlit
-fastapi
-uvicorn
-pydantic
-matplotlib
-pandas
-requests
 pydicom
-gradio
+fastapi
+uvicorn[standard]
+pydantic
