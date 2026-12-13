@@ -1,9 +1,12 @@
 
 import base64
 import csv
+import gc
 import io
 import json
+import threading
 import time
+from functools import wraps
 from pathlib import Path
 
 import numpy as np
@@ -62,102 +65,147 @@ app = FastAPI(
 
 
 # =====================================================
-# 2. LOAD MRI RESNET18
+# 2-4. LAZY MODEL LOADING
 # =====================================================
 
-if not MRI_MODEL_PATH.exists():
-    raise FileNotFoundError("MRI model checkpoint not found.")
+# Only one model is resident at a time. Requests are serialized to
+# prevent one request from unloading a model another request is using.
+mri_model = None
+xray_model = None
+vit_model = None
 
-mri_checkpoint = torch.load(
-    MRI_MODEL_PATH,
-    map_location=DEVICE,
-    weights_only=True
-)
+MRI_CLASS_NAMES = None
+XRAY_CLASS_NAMES = ["Normal", "Pneumonia"]
+VIT_THRESHOLDS = None
 
-MRI_CLASS_NAMES = mri_checkpoint["class_names"]
-
-mri_model = torchvision.models.resnet18(weights=None)
-
-mri_model.fc = nn.Linear(
-    mri_model.fc.in_features,
-    len(MRI_CLASS_NAMES)
-)
-
-mri_model.load_state_dict(
-    mri_checkpoint["model_state_dict"]
-)
-
-mri_model.to(DEVICE)
-mri_model.eval()
+MODEL_LOCK = threading.RLock()
 
 
-# =====================================================
-# 3. LOAD BINARY CHEST X-RAY RESNET18
-# =====================================================
+def release_loaded_models():
+    """Release model references after each prediction request."""
+    global mri_model, xray_model, vit_model
 
-if not XRAY_MODEL_PATH.exists():
-    raise FileNotFoundError("Chest X-ray model checkpoint not found.")
+    mri_model = None
+    xray_model = None
+    vit_model = None
 
-xray_model = torchvision.models.resnet18(weights=None)
+    gc.collect()
 
-xray_model.fc = nn.Linear(
-    xray_model.fc.in_features,
-    2
-)
 
-xray_model.load_state_dict(
-    torch.load(
+def load_mri_model():
+    """Load the MRI ResNet18 only when an MRI request arrives."""
+    global mri_model, MRI_CLASS_NAMES
+
+    if mri_model is not None:
+        return mri_model
+
+    if not MRI_MODEL_PATH.exists():
+        raise FileNotFoundError("MRI model checkpoint not found.")
+
+    checkpoint = torch.load(
+        MRI_MODEL_PATH,
+        map_location=DEVICE,
+        weights_only=True
+    )
+
+    MRI_CLASS_NAMES = list(checkpoint["class_names"])
+
+    model = torchvision.models.resnet18(weights=None)
+    model.fc = nn.Linear(
+        model.fc.in_features,
+        len(MRI_CLASS_NAMES)
+    )
+    model.load_state_dict(checkpoint["model_state_dict"])
+    model.to(DEVICE)
+    model.eval()
+
+    del checkpoint
+    mri_model = model
+    return mri_model
+
+
+def load_xray_model():
+    """Load the binary chest X-ray ResNet18 only when requested."""
+    global xray_model
+
+    if xray_model is not None:
+        return xray_model
+
+    if not XRAY_MODEL_PATH.exists():
+        raise FileNotFoundError("Chest X-ray model checkpoint not found.")
+
+    model = torchvision.models.resnet18(weights=None)
+    model.fc = nn.Linear(model.fc.in_features, 2)
+    checkpoint = torch.load(
         XRAY_MODEL_PATH,
         map_location=DEVICE,
         weights_only=True
     )
-)
+    model.load_state_dict(checkpoint)
 
-xray_model.to(DEVICE)
-xray_model.eval()
+    model.to(DEVICE)
+    model.eval()
 
-XRAY_CLASS_NAMES = ["Normal", "Pneumonia"]
+    del checkpoint
+    xray_model = model
+    return xray_model
 
 
-# =====================================================
-# 4. LOAD CHESTMNIST VISION TRANSFORMER
-# =====================================================
+def load_vit_model():
+    """Load the ChestMNIST Vision Transformer only when requested."""
+    global vit_model, VIT_THRESHOLDS
 
-if not VIT_MODEL_PATH.exists():
-    raise FileNotFoundError("ChestMNIST ViT checkpoint not found.")
+    if vit_model is not None:
+        return vit_model
 
-vit_checkpoint = torch.load(
-    VIT_MODEL_PATH,
-    map_location=DEVICE,
-    weights_only=True
-)
+    if not VIT_MODEL_PATH.exists():
+        raise FileNotFoundError("ChestMNIST ViT checkpoint not found.")
 
-if vit_checkpoint.get("labels") != CHESTMNIST_LABELS:
-    raise ValueError("ViT checkpoint label order does not match the core module.")
+    checkpoint = torch.load(
+        VIT_MODEL_PATH,
+        map_location=DEVICE,
+        weights_only=True
+    )
 
-vit_model = ChestMNISTViT(
-    image_size=vit_checkpoint["image_size"],
-    patch_size=vit_checkpoint["patch_size"],
-    embed_dim=vit_checkpoint["embed_dim"],
-    num_heads=vit_checkpoint["heads"],
-    depth=vit_checkpoint["depth"],
-    num_classes=len(CHESTMNIST_LABELS)
-)
+    if checkpoint.get("labels") != CHESTMNIST_LABELS:
+        raise ValueError(
+            "ViT checkpoint label order does not match the core module."
+        )
 
-vit_model.load_state_dict(
-    vit_checkpoint["model_state_dict"]
-)
+    model = ChestMNISTViT(
+        image_size=checkpoint["image_size"],
+        patch_size=checkpoint["patch_size"],
+        embed_dim=checkpoint["embed_dim"],
+        num_heads=checkpoint["heads"],
+        depth=checkpoint["depth"],
+        num_classes=len(CHESTMNIST_LABELS)
+    )
 
-vit_model.to(DEVICE)
-vit_model.eval()
+    model.load_state_dict(checkpoint["model_state_dict"])
+    model.to(DEVICE)
+    model.eval()
 
-VIT_THRESHOLDS = [
-    float(value)
-    for value in vit_checkpoint["thresholds"]
-]
+    thresholds = [float(value) for value in checkpoint["thresholds"]]
+    if len(thresholds) != 14:
+        raise ValueError("ViT checkpoint must contain 14 thresholds.")
 
-if len(VIT_THRESHOLDS) != 14:
-    raise ValueError("ViT checkpoint must contain 14 thresholds.")
+    VIT_THRESHOLDS = thresholds
+    del checkpoint
+
+    vit_model = model
+    return vit_model
+
+
+def serialized_model_request(function):
+    """Serialize inference and release model memory after each request."""
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        with MODEL_LOCK:
+            try:
+                return function(*args, **kwargs)
+            finally:
+                release_loaded_models()
+    return wrapper
 
 
 # =====================================================
@@ -347,12 +395,12 @@ def load_metrics(path):
 # 9. MRI GRAD-CAM
 # =====================================================
 
-def generate_gradcam(image_tensor, predicted_index):
+def generate_gradcam(model, image_tensor, predicted_index):
 
     activations = []
     gradients = []
 
-    target_layer = mri_model.layer4[-1].conv2
+    target_layer = model.layer4[-1].conv2
 
     def forward_hook(module, inputs, output):
         activations.append(output)
@@ -370,9 +418,9 @@ def generate_gradcam(image_tensor, predicted_index):
 
     try:
 
-        mri_model.zero_grad()
+        model.zero_grad()
 
-        output = mri_model(image_tensor)
+        output = model(image_tensor)
 
         output[0, predicted_index].backward()
 
@@ -552,7 +600,7 @@ def home():
             "Brain MRI",
             "Chest X-ray"
         ],
-        "mri_classes": MRI_CLASS_NAMES,
+        "mri_classes": MRI_CLASS_NAMES or [],
         "xray_classes": XRAY_CLASS_NAMES,
         "multilabel_classes": CHESTMNIST_LABELS,
         "features": [
@@ -633,6 +681,7 @@ def audit_history(limit: int = 200):
 # =====================================================
 
 @app.post("/predict")
+@serialized_model_request
 def predict_mri(request: ImageRequest):
 
     request_id = generate_request_id()
@@ -657,12 +706,14 @@ def predict_mri(request: ImageRequest):
 
         original_image = original_image.convert("RGB")
 
+        model = load_mri_model()
+
         image_tensor = mri_preprocess(
             original_image
         ).unsqueeze(0).to(DEVICE)
 
         with torch.no_grad():
-            outputs = mri_model(image_tensor)
+            outputs = model(image_tensor)
 
             probabilities = torch.softmax(
                 outputs,
@@ -679,6 +730,7 @@ def predict_mri(request: ImageRequest):
         }
 
         heatmap = generate_gradcam(
+            model,
             image_tensor,
             predicted_index
         )
@@ -757,6 +809,7 @@ def predict_mri(request: ImageRequest):
 # =====================================================
 
 @app.post("/predict-xray")
+@serialized_model_request
 def predict_xray(request: ImageRequest):
 
     request_id = generate_request_id()
@@ -778,11 +831,12 @@ def predict_xray(request: ImageRequest):
             "chest X-ray"
         )
 
+        model = load_xray_model()
         image_tensor = preprocess_xray(image)
 
         with torch.no_grad():
 
-            outputs = xray_model(image_tensor)
+            outputs = model(image_tensor)
 
             probabilities = torch.softmax(
                 outputs,
@@ -861,6 +915,7 @@ def predict_xray(request: ImageRequest):
 # =====================================================
 
 @app.post("/predict-multilabel")
+@serialized_model_request
 def predict_multilabel(request: ImageRequest):
 
     request_id = generate_request_id()
@@ -879,8 +934,10 @@ def predict_multilabel(request: ImageRequest):
             "chest X-ray"
         )
 
+        model = load_vit_model()
+
         result = predict_chestmnist(
-            vit_model,
+            model,
             image,
             VIT_THRESHOLDS,
             DEVICE
