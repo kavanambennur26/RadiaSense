@@ -20,7 +20,7 @@ from PIL import Image
 BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE_DIR / "outputs"
 
-API_BASE = "http://127.0.0.1:8001"
+API_BASE = "https://radiasense-api.onrender.com"
 PREDICT_URL = f"{API_BASE}/predict"
 XRAY_PREDICT_URL = f"{API_BASE}/predict-xray"
 MULTILABEL_PREDICT_URL = f"{API_BASE}/predict-multilabel"
