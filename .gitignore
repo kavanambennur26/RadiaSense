@@ -32,3 +32,4 @@ models/radiasense_cnn.pth
 
 # Backup folders
 backup_before_integrated_upgrade/
+.vscode/
